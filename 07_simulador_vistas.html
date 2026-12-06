@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Simulador de Vistas Diédricas — Dibujo Técnico</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root{
+    --dark:#1c2733;
+    --accent:#2563eb;
+    --accent2:#0891b2;
+    --paper:#ffffff;
+    --grid-line:#dbe4ee;
+    --panel-bg:#f4f7fb;
+    --border:#c7d2e0;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    font-family: 'Segoe UI', Arial, sans-serif;
+    background:#e9edf3;
+    color:var(--dark);
+  }
+  header{
+    background:linear-gradient(90deg,#0f2942,#1d4e7d);
+    color:#fff;
+    padding:14px 22px;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    flex-wrap:wrap;
+    gap:8px;
+  }
+  header h1{margin:0;font-size:1.25rem;font-weight:600;}
+  header p{margin:2px 0 0;font-size:0.8rem;color:#c9dcef;}
+  .app{
+    display:flex;
+    width:100%;
+    height:calc(100vh - 66px);
+    min-height:560px;
+  }
+  .col-left{
+    width:33.333%;
+    min-width:320px;
+    background:var(--panel-bg);
+    border-right:2px solid var(--border);
+    display:flex;
+    flex-direction:column;
+    padding:14px;
+    gap:10px;
+    overflow:auto;
+  }
+  .col-right{
+    width:66.666%;
+    display:flex;
+    flex-direction:column;
+    padding:14px;
+    gap:10px;
+    background:var(--paper);
+  }
+  h2{
+    font-size:0.95rem;
+    margin:0 0 4px;
+    color:#0f2942;
+    text-transform:uppercase;
+    letter-spacing:.04em;
+  }
+  /* ---- custom dropdown ---- */
+  .dropdown{position:relative;}
+  .dropdown-toggle{
+    width:100%;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    background:#fff;
+    border:1px solid var(--border);
+    border-radius:8px;
+    padding:8px 10px;
+    cursor:pointer;
+    font-size:0.9rem;
+  }
+  .dropdown-toggle img.icon, .dropdown-toggle svg.icon{width:34px;height:34px;flex:none;background:#fff;border-radius:4px;}
+  .dropdown-toggle .arrow{margin-left:auto;color:#7a8aa0;}
+  .dropdown-list{
+    position:absolute;
+    z-index:20;
+    top:105%;left:0;right:0;
+    max-height:340px;
+    overflow-y:auto;
+    background:#fff;
+    border:1px solid var(--border);
+    border-radius:8px;
+    box-shadow:0 10px 24px rgba(20,40,70,.18);
+    display:none;
+  }
+  .dropdown-list.open{display:block;}
+  .dropdown-item{
+    display:flex;align-items:center;gap:10px;
+    padding:7px 10px;cursor:pointer;
+    border-bottom:1px solid #eef2f7;
+    font-size:0.86rem;
+  }
+  .dropdown-item:hover{background:#eaf1fc;}
+  .dropdown-item.selected{background:#dbeafe;}
+  .dropdown-item svg{width:32px;height:32px;flex:none;}
+  /* ---- 3D viewport ---- */
+  #viewport3d{
+    width:100%;
+    flex:0 0 50%;
+    min-height:50%;
+    height:520px; /* fallback si el navegador no resuelve bien el % en flex */
+    background:#0d1b2a;
+    border-radius:10px;
+    position:relative;
+    overflow:hidden;
+    cursor:grab;
+    touch-action:none;
+  }
+  #viewport3d:active{cursor:grabbing;}
+  #faceCanvas{
+    position:absolute;top:0;left:0;width:100%;height:100%;
+    display:none;
+    cursor:pointer;
+  }
+  .hint3d{
+    position:absolute;bottom:6px;left:8px;
+    color:#9fb4cc;font-size:0.7rem;
+    pointer-events:none;
+  }
+  .rot-controls{
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:6px;
+  }
+  .rot-controls .axis-label{
+    grid-column:span 3;
+    font-size:0.72rem;
+    color:#4a5a70;
+    margin-top:4px;
+    font-weight:600;
+  }
+  button.rotbtn, button.reset-btn{
+    background:#fff;
+    border:1px solid var(--border);
+    border-radius:6px;
+    padding:6px 4px;
+    font-size:0.78rem;
+    cursor:pointer;
+    color:#233;
+    transition:background .15s;
+  }
+  button.rotbtn:hover{background:#e2ecfb;}
+  .reset-btn{grid-column:span 3;background:#0f2942;color:#fff;border:none;margin-top:6px;}
+  .reset-btn:hover{background:#173a5c;}
+
+  /* ---- leyenda de colores de las caras ---- */
+  .face-legend{
+    display:flex;gap:10px;flex-wrap:wrap;
+    font-size:0.72rem;color:#425a76;
+    background:#fff;border:1px solid var(--border);border-radius:8px;
+    padding:6px 8px;
+  }
+  .face-legend span{display:flex;align-items:center;gap:5px;}
+  .face-swatch{width:13px;height:13px;border-radius:3px;display:inline-block;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15);}
+  .sw-alzado{background:#e2673f;}
+  .sw-planta{background:#4caf7d;}
+  .sw-perfil{background:#4a78d8;}
+
+  /* ---- botones de cara única por eje ---- */
+  .face-controls{
+    display:grid;
+    grid-template-columns:repeat(3,1fr);
+    gap:6px;
+  }
+  .facebtn{
+    border-radius:6px;
+    border:none;
+    padding:7px 4px;
+    font-size:0.76rem;
+    font-weight:700;
+    color:#fff;
+    cursor:pointer;
+    transition:filter .15s;
+  }
+  .facebtn:hover{filter:brightness(1.12);}
+  .facebtn.fb-z{background:#e2673f;}
+  .facebtn.fb-y{background:#4caf7d;}
+  .facebtn.fb-x{background:#4a78d8;}
+
+  .view-buttons{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+  .viewbtn{
+    flex:1;
+    min-width:70px;
+    padding:10px 4px;
+    font-size:0.92rem;
+    font-weight:700;
+    letter-spacing:.03em;
+    border-radius:8px;
+    border:2px solid var(--accent);
+    background:#fff;
+    color:var(--accent);
+    cursor:pointer;
+    transition:all .15s;
+  }
+  .viewbtn:hover{background:#eaf1fc;}
+  .viewbtn.active{background:var(--accent);color:#fff;}
+  .viewbtn small{display:block;font-weight:400;font-size:0.62rem;opacity:.85;margin-top:2px;}
+  .viewbtn.total-btn{border-color:var(--accent2);color:var(--accent2);}
+  .viewbtn.total-btn.active{background:var(--accent2);color:#fff;}
+
+  #canvas2dWrap{
+    flex:1;
+    background:var(--paper);
+    border:1px solid var(--border);
+    border-radius:10px;
+    position:relative;
+    overflow:hidden;
+  }
+  #view-title{
+    position:absolute;top:8px;left:12px;
+    font-size:0.85rem;color:#425a76;font-weight:600;
+    background:rgba(255,255,255,.85);
+    padding:2px 8px;border-radius:6px;
+  }
+  .legend{
+    display:flex;gap:16px;font-size:0.72rem;color:#425a76;
+    align-items:center;flex-wrap:wrap;
+  }
+  .legend span{display:flex;align-items:center;gap:5px;}
+  .swatch{width:26px;height:0;border-top:3px solid #16202c;display:inline-block;}
+  .swatch.hidden{border-top:2px dashed #8a97a8;}
+  footer.note{font-size:0.72rem;color:#7c8aa0;padding:2px 4px;}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Simulador de Piezas Tridimensionales — Vistas Diédricas</h1>
+    <p>Selecciona una pieza, gírala en perspectiva y obtén su Alzado (A), Planta (P) y Perfil (PF) según las normas del dibujo técnico (sistema europeo, primer diedro).</p>
+  </div>
+</header>
+
+<div class="app">
+  <!-- ================= COLUMNA IZQUIERDA (1/3) ================= -->
+  <div class="col-left">
+    <h2>1. Elige la pieza</h2>
+    <div class="dropdown" id="pieceDropdown">
+      <div class="dropdown-toggle" id="dropdownToggle">
+        <span id="toggleIcon"></span>
+        <span id="toggleLabel">Selecciona…</span>
+        <span class="arrow">▾</span>
+      </div>
+      <div class="dropdown-list" id="dropdownList"></div>
+    </div>
+
+    <h2 style="margin-top:6px;">2. Pieza en perspectiva</h2>
+    <div id="viewport3d">
+      <canvas id="faceCanvas"></canvas>
+      <div class="hint3d" id="hint3d">Arrastra con el ratón para rotar · rueda para zoom</div>
+    </div>
+
+    <div class="face-legend">
+      <span><i class="face-swatch sw-alzado"></i> Caras de Alzado (Z)</span>
+      <span><i class="face-swatch sw-planta"></i> Caras de Planta (Y)</span>
+      <span><i class="face-swatch sw-perfil"></i> Caras de Perfil (X)</span>
+    </div>
+
+    <div class="face-controls">
+      <span class="axis-label" style="grid-column:span 3;margin-top:0;">Mostrar una sola cara (de frente, según eje)</span>
+      <button class="facebtn fb-x" data-facesnap="x">Cara X (Perfil)</button>
+      <button class="facebtn fb-y" data-facesnap="y">Cara Y (Planta)</button>
+      <button class="facebtn fb-z" data-facesnap="z">Cara Z (Alzado)</button>
+    </div>
+
+    <div class="rot-controls">
+      <span class="axis-label">Rotar libremente en los 3 ejes del espacio</span>
+      <button class="rotbtn" data-axis="x" data-dir="-1">⟲ X</button>
+      <span style="text-align:center;font-size:0.7rem;color:#8a97a8;align-self:center;">Eje X</span>
+      <button class="rotbtn" data-axis="x" data-dir="1">⟳ X</button>
+
+      <button class="rotbtn" data-axis="y" data-dir="-1">⟲ Y</button>
+      <span style="text-align:center;font-size:0.7rem;color:#8a97a8;align-self:center;">Eje Y</span>
+      <button class="rotbtn" data-axis="y" data-dir="1">⟳ Y</button>
+
+      <button class="rotbtn" data-axis="z" data-dir="-1">⟲ Z</button>
+      <span style="text-align:center;font-size:0.7rem;color:#8a97a8;align-self:center;">Eje Z</span>
+      <button class="rotbtn" data-axis="z" data-dir="1">⟳ Z</button>
+
+      <button class="reset-btn" id="resetRot">Vista inicial</button>
+    </div>
+  </div>
+
+  <!-- ================= COLUMNA DERECHA (2/3) ================= -->
+  <div class="col-right">
+    <h2>3. Obtén la vista diédrica</h2>
+    <div class="view-buttons">
+      <button class="viewbtn" id="btnA" data-view="A">A<small>Alzado</small></button>
+      <button class="viewbtn" id="btnP" data-view="P">P<small>Planta</small></button>
+      <button class="viewbtn" id="btnPF" data-view="PF">PF<small>Perfil</small></button>
+      <button class="viewbtn total-btn" id="btnTotal" data-view="TOTAL">VISTAS TOTAL<small>Las tres a la vez</small></button>
+    </div>
+
+    <div class="legend">
+      <span><i class="swatch"></i> Arista vista (trazo grueso continuo)</span>
+      <span><i class="swatch hidden"></i> Arista oculta (trazo fino discontinuo)</span>
+    </div>
+
+    <div id="canvas2dWrap">
+      <div id="view-title">Pulsa A, P o PF para dibujar la vista</div>
+      <canvas id="canvas2d"></canvas>
+    </div>
+    <footer class="note">Sistema europeo (1er diedro): Alzado arriba-izq., Planta debajo (abatida), Perfil a la derecha — se muestra la vista elegida en su cuadrante correspondiente respecto a la cruz de referencia.</footer>
+  </div>
+</div>
+
+<script>
+/* =========================================================================
+   1. UTILIDADES DE VOXEL Y ALGORITMO DE PROYECCIÓN DIÉDRICA
+   ========================================================================= */
+function newGrid(){
+  const g=[];
+  for(let x=0;x<3;x++){g[x]=[];for(let y=0;y<3;y++){g[x][y]=[false,false,false];}}
+  return g;
+}
+function applyOps(ops){
+  const g=newGrid();
+  for(const op of ops){
+    const val = op.op==='add';
+    for(let x=op.x0;x<=op.x1;x++)
+      for(let y=op.y0;y<=op.y1;y++)
+        for(let z=op.z0;z<=op.z1;z++)
+          g[x][y][z]=val;
+  }
+  return g;
+}
+function add(x0,x1,y0,y1,z0,z1){return {op:'add',x0,x1,y0,y1,z0,z1};}
+function sub(x0,x1,y0,y1,z0,z1){return {op:'sub',x0,x1,y0,y1,z0,z1};}
+
+const VIEW_AXES = {
+  A:  { D:'z', H:'x', V:'y', order:[0,1,2] },
+  P:  { D:'y', H:'x', V:'z', order:[2,1,0] },
+  PF: { D:'x', H:'z', V:'y', order:[0,1,2] },
+};
+// Colores compartidos entre la pieza en perspectiva (caras) y las vistas 2D:
+// Z (frente/detrás) -> Alzado | Y (arriba/abajo) -> Planta | X (izq/dcha) -> Perfil
+const VIEW_COLORS = { A:'#e2673f', P:'#4caf7d', PF:'#4a78d8' };
+
+function computeFootprint(grid, viewKey){
+  const v = VIEW_AXES[viewKey];
+  const any=[[],[],[]], front=[[],[],[]], profile=[[],[],[]];
+  for(let H=0;H<3;H++){
+    any[H]=[];front[H]=[];profile[H]=[];
+    for(let V=0;V<3;V++){
+      const seq = v.order.map(Dval=>{
+        const c={x:0,y:0,z:0};
+        c[v.H]=H;c[v.V]=V;c[v.D]=Dval;
+        return grid[c.x][c.y][c.z];
+      });
+      const frontIdx = seq.indexOf(true);
+      any[H][V]= frontIdx!==-1;
+      front[H][V]= frontIdx;
+      // "profile" = todo lo que hay a partir de la superficie vista (incluida),
+      // hacia el fondo. Sirve para detectar cualquier diferencia oculta tras
+      // la cara visible (huecos, ranuras, muescas...) entre celdas vecinas.
+      profile[H][V] = frontIdx===-1 ? '' : seq.slice(frontIdx).map(b=>b?'1':'0').join('');
+    }
+  }
+  return {any,front,profile};
+}
+
+function extractEdges(any, front, profile){
+  const vis=[], hid=[];
+  // líneas verticales de contorno en H = 0..3
+  for(let H=0;H<=3;H++){
+    for(let V=0;V<3;V++){
+      const L = H-1>=0? {a:any[H-1][V],d:front[H-1][V],p:profile[H-1][V]} : {a:false,d:-1,p:''};
+      const R = H<3?    {a:any[H][V],  d:front[H][V],  p:profile[H][V]}   : {a:false,d:-1,p:''};
+      const visible = (L.a!==R.a) || (L.a&&R.a&&L.d!==R.d);
+      const hidden  = (!visible) && L.a && R.a && (L.p!==R.p);
+      if(visible) vis.push({vert:true,x:H,y1:V,y2:V+1});
+      else if(hidden) hid.push({vert:true,x:H,y1:V,y2:V+1});
+    }
+  }
+  // líneas horizontales de contorno en V = 0..3
+  for(let V=0;V<=3;V++){
+    for(let H=0;H<3;H++){
+      const T = V-1>=0? {a:any[H][V-1],d:front[H][V-1],p:profile[H][V-1]} : {a:false,d:-1,p:''};
+      const B = V<3?    {a:any[H][V],   d:front[H][V],   p:profile[H][V]}   : {a:false,d:-1,p:''};
+      const visible = (T.a!==B.a) || (T.a&&B.a&&T.d!==B.d);
+      const hidden  = (!visible) && T.a && B.a && (T.p!==B.p);
+      if(visible) vis.push({vert:false,y:V,x1:H,x2:H+1});
+      else if(hidden) hid.push({vert:false,y:V,x1:H,x2:H+1});
+    }
+  }
+  return {vis: mergeSegs(vis), hid: mergeSegs(hid)};
+}
+function mergeSegs(list){
+  // merge contiguous unit segments that share alignment
+  const vert = list.filter(s=>s.vert).sort((a,b)=> a.x-b.x || a.y1-b.y1);
+  const horiz= list.filter(s=>!s.vert).sort((a,b)=> a.y-b.y || a.x1-b.x1);
+  const outV=[];
+  for(const s of vert){
+    const last = outV[outV.length-1];
+    if(last && last.x===s.x && last.y2===s.y1){ last.y2=s.y2; }
+    else outV.push({vert:true,x:s.x,y1:s.y1,y2:s.y2});
+  }
+  const outH=[];
+  for(const s of horiz){
+    const last = outH[outH.length-1];
+    if(last && last.y===s.y && last.x2===s.x1){ last.x2=s.x2; }
+    else outH.push({vert:false,y:s.y,x1:s.x1,x2:s.x2});
+  }
+  return outV.concat(outH);
+}
+
+function computeViewSegments(grid, viewKey){
+  const {any,front,profile} = computeFootprint(grid, viewKey);
+  const {vis,hid} = extractEdges(any,front,profile);
+  const toLine = s => s.vert ? {x1:s.x,y1:s.y1,x2:s.x,y2:s.y2} : {x1:s.x1,y1:s.y,x2:s.x2,y2:s.y};
+  return {
+    visible: vis.map(toLine),
+    hidden:  hid.map(toLine)
+  };
+}
+
+/* =========================================================================
+   2. CATALOGO DE PIEZAS (20 piezas)
+   ========================================================================= */
+const PIECES = [
+  {id:'cubo', name:'Cubo compacto', type:'voxel',
+    ops:[add(0,2,0,2,0,2)]},
+  {id:'losa', name:'Losa rectangular baja', type:'voxel',
+    ops:[add(0,2,0,0,0,2)]},
+  {id:'escalon', name:'Escalón simple', type:'voxel',
+    ops:[add(0,1,0,1,0,2), add(2,2,0,0,0,2)]},
+  {id:'escalera3', name:'Escalera de tres alturas', type:'voxel',
+    ops:[add(0,0,0,2,0,2), add(1,1,0,1,0,2), add(2,2,0,0,0,2)]},
+  {id:'ele', name:'Pieza en L', type:'voxel',
+    ops:[add(0,2,0,0,0,2), add(0,0,1,2,0,2)]},
+  {id:'eleInv', name:'Pieza en L invertida', type:'voxel',
+    ops:[add(0,2,0,0,0,2), add(2,2,1,2,0,2)]},
+  {id:'te', name:'Pieza en T', type:'voxel',
+    ops:[add(1,1,0,2,0,2), add(0,2,2,2,0,2)]},
+  {id:'ue', name:'Pieza en U (canal)', type:'voxel',
+    ops:[add(0,2,0,0,0,2), add(0,0,1,2,0,2), add(2,2,1,2,0,2)]},
+  {id:'cruz', name:'Pieza en cruz (+)', type:'voxel',
+    ops:[add(1,1,0,2,0,2), add(0,2,0,2,1,1)]},
+  {id:'huecoFrontal', name:'Bloque con hueco pasante frontal', type:'voxel',
+    ops:[add(0,2,0,2,0,2), sub(1,1,1,1,0,2)]},
+  {id:'huecoLateral', name:'Bloque con hueco pasante lateral', type:'voxel',
+    ops:[add(0,2,0,2,0,2), sub(0,2,1,1,1,1)]},
+  {id:'muescaEsquina', name:'Bloque con muesca en esquina', type:'voxel',
+    ops:[add(0,2,0,2,0,2), sub(2,2,2,2,2,2)]},
+  {id:'ranura', name:'Bloque con ranura central superior', type:'voxel',
+    ops:[add(0,2,0,2,0,2), sub(1,1,2,2,0,2)]},
+  {id:'escalonProf', name:'Bloque escalonado en profundidad', type:'voxel',
+    ops:[add(0,2,0,2,0,0), add(0,2,0,1,1,1), add(0,2,0,0,2,2)]},
+  {id:'zeta', name:'Pieza en Z', type:'voxel',
+    ops:[add(0,1,0,0,0,2), add(1,2,2,2,0,2), add(1,1,1,1,0,2)]},
+
+  {id:'cilindro', name:'Cilindro', type:'custom', shape:'cylinder',
+    views:{
+      A:{visible:[{x1:0,y1:0,x2:0,y2:3},{x1:3,y1:0,x2:3,y2:3},{x1:0,y1:0,x2:3,y2:0},{x1:0,y1:3,x2:3,y2:3}],hidden:[]},
+      P:{visible:[],hidden:[],circle:{cx:1.5,cy:1.5,r:1.5,hidden:false}},
+      PF:{visible:[{x1:0,y1:0,x2:0,y2:3},{x1:3,y1:0,x2:3,y2:3},{x1:0,y1:0,x2:3,y2:0},{x1:0,y1:3,x2:3,y2:3}],hidden:[]}
+    }},
+  {id:'cono', name:'Cono', type:'custom', shape:'cone',
+    views:{
+      A:{visible:[{x1:0,y1:0,x2:3,y2:0},{x1:0,y1:0,x2:1.5,y2:3},{x1:3,y1:0,x2:1.5,y2:3}],hidden:[]},
+      P:{visible:[],hidden:[],circle:{cx:1.5,cy:1.5,r:1.5,hidden:false}},
+      PF:{visible:[{x1:0,y1:0,x2:3,y2:0},{x1:0,y1:0,x2:1.5,y2:3},{x1:3,y1:0,x2:1.5,y2:3}],hidden:[]}
+    }},
+  {id:'piramide', name:'Pirámide cuadrangular', type:'custom', shape:'pyramid',
+    views:{
+      A:{visible:[{x1:0,y1:0,x2:3,y2:0},{x1:0,y1:0,x2:1.5,y2:3},{x1:3,y1:0,x2:1.5,y2:3}],hidden:[]},
+      P:{visible:[
+          {x1:0,y1:0,x2:3,y2:0},{x1:3,y1:0,x2:3,y2:3},{x1:3,y1:3,x2:0,y2:3},{x1:0,y1:3,x2:0,y2:0},
+          {x1:0,y1:0,x2:1.5,y2:1.5},{x1:3,y1:0,x2:1.5,y2:1.5},{x1:3,y1:3,x2:1.5,y2:1.5},{x1:0,y1:3,x2:1.5,y2:1.5}
+        ],hidden:[]},
+      PF:{visible:[{x1:0,y1:0,x2:3,y2:0},{x1:0,y1:0,x2:1.5,y2:3},{x1:3,y1:0,x2:1.5,y2:3}],hidden:[]}
+    }},
+  {id:'cuna', name:'Cuña (prisma triangular)', type:'custom', shape:'wedge',
+    views:{
+      A:{visible:[{x1:0,y1:0,x2:0,y2:3},{x1:0,y1:3,x2:3,y2:0},{x1:0,y1:0,x2:3,y2:0}],hidden:[]},
+      P:{visible:[{x1:0,y1:0,x2:3,y2:0},{x1:3,y1:0,x2:3,y2:3},{x1:3,y1:3,x2:0,y2:3},{x1:0,y1:3,x2:0,y2:0}],hidden:[]},
+      PF:{visible:[{x1:0,y1:0,x2:3,y2:0},{x1:3,y1:0,x2:3,y2:3},{x1:3,y1:3,x2:0,y2:3},{x1:0,y1:3,x2:0,y2:0}],hidden:[]}
+    }},
+  {id:'tronco', name:'Tronco de pirámide', type:'custom', shape:'frustum',
+    views:{
+      A:{visible:[{x1:0,y1:0,x2:3,y2:0},{x1:1,y1:3,x2:2,y2:3},{x1:0,y1:0,x2:1,y2:3},{x1:3,y1:0,x2:2,y2:3}],hidden:[]},
+      P:{visible:[
+          {x1:0,y1:0,x2:3,y2:0},{x1:3,y1:0,x2:3,y2:3},{x1:3,y1:3,x2:0,y2:3},{x1:0,y1:3,x2:0,y2:0},
+          {x1:1,y1:1,x2:2,y2:1},{x1:2,y1:1,x2:2,y2:2},{x1:2,y1:2,x2:1,y2:2},{x1:1,y1:2,x2:1,y2:1},
+          {x1:0,y1:0,x2:1,y2:1},{x1:3,y1:0,x2:2,y2:1},{x1:3,y1:3,x2:2,y2:2},{x1:0,y1:3,x2:1,y2:2}
+        ],hidden:[]},
+      PF:{visible:[{x1:0,y1:0,x2:3,y2:0},{x1:1,y1:3,x2:2,y2:3},{x1:0,y1:0,x2:1,y2:3},{x1:3,y1:0,x2:2,y2:3}],hidden:[]}
+    }},
+];
+
+// Precalcular vistas de piezas voxel
+for(const p of PIECES){
+  if(p.type==='voxel'){
+    p.grid = applyOps(p.ops);
+    p.views = {
+      A: computeViewSegments(p.grid,'A'),
+      P: computeViewSegments(p.grid,'P'),
+      PF: computeViewSegments(p.grid,'PF'),
+    };
+  }
+}
+
+/* =========================================================================
+   3. ICONOS (mini alzado en SVG) PARA EL DESPLEGABLE
+   ========================================================================= */
+function segsToSVG(viewObj, size){
+  const pad=0.3, vb=3+pad*2;
+  let inner='';
+  const strokeVis = `stroke="#16202c" stroke-width="0.16" stroke-linecap="round"`;
+  const strokeHid  = `stroke="#8a97a8" stroke-width="0.11" stroke-dasharray="0.22,0.16" stroke-linecap="round"`;
+  if(viewObj.circle){
+    const c=viewObj.circle;
+    inner += `<circle cx="${c.cx}" cy="${vbFlip(c.cy)}" r="${c.r}" fill="none" ${c.hidden?strokeHid:strokeVis}/>`;
+  }
+  for(const s of (viewObj.visible||[])) inner += `<line x1="${s.x1}" y1="${vbFlip(s.y1)}" x2="${s.x2}" y2="${vbFlip(s.y2)}" ${strokeVis}/>`;
+  for(const s of (viewObj.hidden||[]))  inner += `<line x1="${s.x1}" y1="${vbFlip(s.y1)}" x2="${s.x2}" y2="${vbFlip(s.y2)}" ${strokeHid}/>`;
+  function vbFlip(v){return 3-v;} // flip so "up" looks up in the small icon
+  return `<svg class="icon" viewBox="${-pad} ${-pad} ${vb} ${vb}" xmlns="http://www.w3.org/2000/svg" style="background:#fff;border:1px solid #dbe4ee;border-radius:4px;">${inner}</svg>`;
+}
+
+/* =========================================================================
+   4. INTERFAZ: DESPLEGABLE PERSONALIZADO
+   ========================================================================= */
+const dropdownList = document.getElementById('dropdownList');
+const dropdownToggle = document.getElementById('dropdownToggle');
+const toggleIcon = document.getElementById('toggleIcon');
+const toggleLabel = document.getElementById('toggleLabel');
+let currentPiece = null;
+
+PIECES.forEach((p,idx)=>{
+  const item = document.createElement('div');
+  item.className='dropdown-item';
+  item.dataset.id=p.id;
+  item.innerHTML = segsToSVG(p.views.A) + `<span>${p.name}</span>`;
+  item.addEventListener('click', ()=>{
+    selectPiece(p.id);
+    dropdownList.classList.remove('open');
+  });
+  dropdownList.appendChild(item);
+});
+
+dropdownToggle.addEventListener('click', ()=>{
+  dropdownList.classList.toggle('open');
+});
+document.addEventListener('click', (e)=>{
+  if(!document.getElementById('pieceDropdown').contains(e.target)){
+    dropdownList.classList.remove('open');
+  }
+});
+
+function selectPiece(id){
+  currentPiece = PIECES.find(p=>p.id===id);
+  toggleIcon.innerHTML = segsToSVG(currentPiece.views.A);
+  toggleLabel.textContent = currentPiece.name;
+  document.querySelectorAll('.dropdown-item').forEach(el=>{
+    el.classList.toggle('selected', el.dataset.id===id);
+  });
+  build3DPiece(currentPiece);
+  if(typeof setCameraDefault==='function') setCameraDefault();
+  if(typeof showPerspective==='function') showPerspective();
+  clearCanvas2D();
+  activeView = null;
+  document.querySelectorAll('.viewbtn').forEach(b=>b.classList.remove('active'));
+  document.getElementById('view-title').textContent = 'Pulsa A, P, PF o VISTAS TOTAL para dibujar';
+}
+
+/* =========================================================================
+   5. ESCENA 3D (THREE.JS)
+   ========================================================================= */
+const vpEl = document.getElementById('viewport3d');
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:false});
+renderer.setPixelRatio(window.devicePixelRatio||1);
+vpEl.insertBefore(renderer.domElement, vpEl.firstChild);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0d1b2a);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+const DEFAULT_CAM_POS = new THREE.Vector3(4.2,3.6,5.2);
+const DEFAULT_CAM_UP  = new THREE.Vector3(0,1,0);
+const DEFAULT_CAM_FOV = 45;
+camera.position.copy(DEFAULT_CAM_POS);
+camera.lookAt(0,0,0);
+
+scene.add(new THREE.AmbientLight(0xffffff,0.65));
+const dl = new THREE.DirectionalLight(0xffffff,0.9);
+dl.position.set(5,8,6);
+scene.add(dl);
+const dl2 = new THREE.DirectionalLight(0x88aaff,0.35);
+dl2.position.set(-5,-3,-4);
+scene.add(dl2);
+
+// ejes de referencia sutiles
+const axesHelper = new THREE.AxesHelper(2.2);
+axesHelper.material.transparent=true;
+axesHelper.material.opacity=0.35;
+scene.add(axesHelper);
+
+let pieceGroup = new THREE.Group();
+scene.add(pieceGroup);
+
+function resizeRenderer(){
+  const w = vpEl.clientWidth, h = vpEl.clientHeight;
+  renderer.setSize(w,h,false);
+  camera.aspect = w/h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resizeRenderer);
+
+// Colores por cara, ligados al eje/vista que representan:
+//  Z (frente/detrás) -> Alzado   |  Y (arriba/abajo) -> Planta  |  X (izq/dcha) -> Perfil
+const matAlzado  = new THREE.MeshStandardMaterial({color:0xe2673f, metalness:0.12, roughness:0.55});
+const matPlanta  = new THREE.MeshStandardMaterial({color:0x4caf7d, metalness:0.12, roughness:0.55});
+const matPerfil  = new THREE.MeshStandardMaterial({color:0x4a78d8, metalness:0.12, roughness:0.55});
+const matNeutral = new THREE.MeshStandardMaterial({color:0x9aa7b8, metalness:0.12, roughness:0.6});
+// BoxGeometry agrupa sus caras en orden [+x,-x,+y,-y,+z,-z]
+const boxFaceMaterials = [matPerfil, matPerfil, matPlanta, matPlanta, matAlzado, matAlzado];
+const sharedBoxGeo = new THREE.BoxGeometry(0.96,0.96,0.96);
+
+const edgeMaterial = new THREE.LineBasicMaterial({color:0x0a1420});
+
+function build3DPiece(piece){
+  pieceGroup.clear();
+  if(piece.type==='voxel'){
+    for(let x=0;x<3;x++)for(let y=0;y<3;y++)for(let z=0;z<3;z++){
+      if(!piece.grid[x][y][z]) continue;
+      const mesh = new THREE.Mesh(sharedBoxGeo, boxFaceMaterials);
+      mesh.position.set(x-1, y-1, z-1);
+      pieceGroup.add(mesh);
+      const edges = new THREE.EdgesGeometry(sharedBoxGeo);
+      const line = new THREE.LineSegments(edges, edgeMaterial);
+      line.position.copy(mesh.position);
+      pieceGroup.add(line);
+    }
+  } else {
+    let geo, faceMaterials;
+    switch(piece.shape){
+      case 'cylinder':
+        geo = new THREE.CylinderGeometry(1.5,1.5,3,40);
+        faceMaterials = [matNeutral, matPlanta, matPlanta]; // lateral, tapa sup., tapa inf.
+        break;
+      case 'cone':
+        geo = new THREE.ConeGeometry(1.5,3,40);
+        faceMaterials = [matNeutral, matPlanta]; // lateral, base
+        break;
+      case 'pyramid':
+        geo = new THREE.ConeGeometry(1.5*Math.SQRT2,3,4,1,false,Math.PI/4);
+        faceMaterials = [matNeutral, matPlanta]; // caras laterales, base
+        break;
+      case 'frustum':
+        geo = new THREE.CylinderGeometry(0.5*Math.SQRT2,1.5*Math.SQRT2,3,4,1,false,Math.PI/4);
+        faceMaterials = [matNeutral, matPlanta, matPlanta];
+        break;
+      case 'wedge': {
+        const shape = new THREE.Shape();
+        shape.moveTo(0,0); shape.lineTo(3,0); shape.lineTo(0,3); shape.lineTo(0,0);
+        geo = new THREE.ExtrudeGeometry(shape, {depth:3, bevelEnabled:false});
+        geo.translate(-1.5,-1.5,-1.5);
+        faceMaterials = matNeutral; // geometría sin grupos de cara separables
+        break;
+      }
+    }
+    const mesh = new THREE.Mesh(geo, faceMaterials);
+    pieceGroup.add(mesh);
+    const edges = new THREE.EdgesGeometry(geo, 20);
+    const line = new THREE.LineSegments(edges, edgeMaterial);
+    pieceGroup.add(line);
+  }
+}
+
+// rotación inicial agradable (vista en perspectiva "de esquina")
+function resetRotation(){
+  pieceGroup.rotation.set(-0.5, 0.7, 0);
+}
+resetRotation();
+
+function animate(){
+  requestAnimationFrame(animate);
+  renderer.render(scene, camera);
+}
+resizeRenderer();
+animate();
+
+// --- Cámara: posición libre por defecto para la perspectiva 3D ---
+function setCameraDefault(){
+  camera.position.copy(DEFAULT_CAM_POS);
+  camera.up.copy(DEFAULT_CAM_UP);
+  camera.fov = DEFAULT_CAM_FOV;
+  camera.lookAt(0,0,0);
+  camera.updateProjectionMatrix();
+}
+
+// --- Rotación con ratón/touch (arrastre) ---
+let dragging=false, lastX=0, lastY=0;
+renderer.domElement.addEventListener('pointerdown', e=>{
+  dragging=true; lastX=e.clientX; lastY=e.clientY;
+  renderer.domElement.setPointerCapture(e.pointerId);
+});
+renderer.domElement.addEventListener('pointermove', e=>{
+  if(!dragging) return;
+  const dx = e.clientX-lastX, dy = e.clientY-lastY;
+  lastX=e.clientX; lastY=e.clientY;
+  pieceGroup.rotation.y += dx*0.01;
+  pieceGroup.rotation.x += dy*0.01;
+});
+renderer.domElement.addEventListener('pointerup', ()=>dragging=false);
+renderer.domElement.addEventListener('pointerleave', ()=>dragging=false);
+renderer.domElement.addEventListener('wheel', e=>{
+  e.preventDefault();
+  const d = e.deltaY*0.0025;
+  camera.position.multiplyScalar(1+d);
+},{passive:false});
+
+// --- Botones de rotación por ejes ---
+document.querySelectorAll('.rotbtn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    if(typeof showPerspective==='function') showPerspective();
+    const axis = btn.dataset.axis, dir = parseFloat(btn.dataset.dir);
+    const angle = dir * Math.PI/8; // 22.5°
+    const q = new THREE.Quaternion();
+    const axisVec = axis==='x'? new THREE.Vector3(1,0,0) : axis==='y'? new THREE.Vector3(0,1,0) : new THREE.Vector3(0,0,1);
+    q.setFromAxisAngle(axisVec, angle);
+    pieceGroup.quaternion.premultiply(q);
+  });
+});
+document.getElementById('resetRot').addEventListener('click', ()=>{
+  if(typeof showPerspective==='function') showPerspective();
+  pieceGroup.quaternion.identity();
+  resetRotation();
+  setCameraDefault();
+});
+
+/* =========================================================================
+   6. LIENZO 2D — SISTEMA DIÉDRICO (CRUZ DE CUATRO CUADRANTES)
+   ========================================================================= */
+const canvas2d = document.getElementById('canvas2d');
+const ctx = canvas2d.getContext('2d');
+const canvasWrap = document.getElementById('canvas2dWrap');
+
+function fitCanvas(){
+  const w = canvasWrap.clientWidth, h = canvasWrap.clientHeight;
+  canvas2d.width = w*devicePixelRatio;
+  canvas2d.height = h*devicePixelRatio;
+  canvas2d.style.width = w+'px';
+  canvas2d.style.height = h+'px';
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+window.addEventListener('resize', ()=>{
+  fitCanvas();
+  if(activeView==='TOTAL') drawAllViews();
+  else if(activeView) drawView(activeView);
+  if(activeFaceView) drawFaceCanvas(activeFaceView);
+});
+
+let activeView = null;
+
+function clearCanvas2D(){
+  fitCanvas();
+  const w = canvasWrap.clientWidth, h = canvasWrap.clientHeight;
+  ctx.clearRect(0,0,w,h);
+  drawReferenceCross(w,h);
+}
+
+// La cruz de referencia siempre está centrada en el lienzo, de modo que
+// los cuatro cuadrantes que genera tienen exactamente el mismo tamaño.
+function drawReferenceCross(w,h){
+  const cx = w/2, cy = h/2;
+  const margin = 22;
+  ctx.save();
+  ctx.strokeStyle = '#9fb0c6';
+  ctx.lineWidth = 1.3;
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(margin,cy); ctx.lineTo(w-margin,cy);
+  ctx.moveTo(cx,margin); ctx.lineTo(cx,h-margin);
+  ctx.stroke();
+  ctx.fillStyle='#7c8aa0';
+  ctx.font='12px Arial';
+  ctx.fillText('L.T.', w-margin-24, cy-6);
+  ctx.restore();
+  return {cx,cy};
+}
+
+// Separación entre cada vista y los ejes de referencia (norma del diédrico:
+// las vistas quedan alineadas pero claramente separadas por un hueco, unidas
+// por líneas finas de referencia/proyección).
+const VIEW_GAP = 22;
+
+// Tamaño de módulo tal que las 3 vistas (cada una 3x3 módulos, más el hueco
+// de separación) quepan simétricamente dentro de sus respectivos cuadrantes.
+function computeLayout(w,h){
+  const cx = w/2, cy = h/2;
+  const margin = 34;
+  const halfW = Math.max(10, w/2 - margin - VIEW_GAP);
+  const halfH = Math.max(10, h/2 - margin - VIEW_GAP);
+  const m = Math.max(16, Math.min(halfW, halfH)/3);
+  return {cx,cy,m};
+}
+
+function drawGrid3x3(c, ox,oy,m,gridColor){
+  c.save();
+  c.strokeStyle = gridColor || '#dbe4ee';
+  c.lineWidth = 1;
+  c.setLineDash([]);
+  for(let i=0;i<=3;i++){
+    c.beginPath();
+    c.moveTo(ox+i*m, oy);
+    c.lineTo(ox+i*m, oy+3*m);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(ox, oy+i*m);
+    c.lineTo(ox+3*m, oy+i*m);
+    c.stroke();
+  }
+  c.restore();
+}
+
+function drawSegments(c, viewObj, ox, oy, m, flipV, color){
+  const mapX = x => ox + x*m;
+  const mapY = y => flipV ? oy + (3-y)*m : oy + y*m;
+
+  c.save();
+  // ocultas primero: mismo color de la vista pero más claras y discontinuas
+  c.strokeStyle = color;
+  c.globalAlpha = 0.55;
+  c.lineWidth = 1.8;
+  c.setLineDash([6,5]);
+  for(const s of (viewObj.hidden||[])){
+    c.beginPath();
+    c.moveTo(mapX(s.x1), mapY(s.y1));
+    c.lineTo(mapX(s.x2), mapY(s.y2));
+    c.stroke();
+  }
+  // vistas: color pleno, trazo grueso y continuo
+  c.globalAlpha = 1;
+  c.setLineDash([]);
+  c.strokeStyle = color;
+  c.lineWidth = 3.2;
+  c.lineCap='round';
+  c.lineJoin='round';
+  for(const s of (viewObj.visible||[])){
+    c.beginPath();
+    c.moveTo(mapX(s.x1), mapY(s.y1));
+    c.lineTo(mapX(s.x2), mapY(s.y2));
+    c.stroke();
+  }
+  if(viewObj.circle){
+    const ci=viewObj.circle;
+    c.beginPath();
+    c.globalAlpha = ci.hidden?0.55:1;
+    c.setLineDash(ci.hidden?[6,5]:[]);
+    c.strokeStyle = color;
+    c.lineWidth = ci.hidden?1.8:3.2;
+    c.arc(mapX(ci.cx), mapY(ci.cy), ci.r*m, 0, Math.PI*2);
+    c.stroke();
+  }
+  c.restore();
+}
+
+// Calcula la posición (ox,oy) y demás parámetros de una vista dentro de su
+// cuadrante correspondiente, dejando siempre el hueco VIEW_GAP respecto a
+// los ejes, tal y como exige la representación diédrica normalizada.
+function layoutFor(viewKey, cx, cy, m){
+  const g = VIEW_GAP;
+  if(viewKey==='A'){
+    return { ox:cx-g-3*m, oy:cy-g-3*m, flipV:true,
+      labelX:cx-g-3*m + 3*m/2-24, labelY:cy-g-3*m-8, labelText:'ALZADO (A)' };
+  } else if(viewKey==='P'){
+    return { ox:cx-g-3*m, oy:cy+g, flipV:false,
+      labelX:cx-g-3*m + 3*m/2-24, labelY:cy+g+3*m+18, labelText:'PLANTA (P)' };
+  } else { // PF
+    return { ox:cx+g, oy:cy-g-3*m, flipV:true,
+      labelX:cx+g + 3*m/2-20, labelY:cy-g-3*m-8, labelText:'PERFIL (PF)' };
+  }
+}
+
+function renderSingleView(viewKey, cx, cy, m){
+  if(!currentPiece) return;
+  const viewObj = currentPiece.views[viewKey];
+  const {ox,oy,flipV,labelX,labelY,labelText} = layoutFor(viewKey,cx,cy,m);
+  drawGrid3x3(ctx, ox,oy,m);
+  drawSegments(ctx, viewObj, ox, oy, m, flipV, VIEW_COLORS[viewKey]);
+  ctx.save();
+  ctx.fillStyle = VIEW_COLORS[viewKey];
+  ctx.font='bold 13px Arial';
+  ctx.fillText(labelText, labelX, labelY);
+  ctx.restore();
+}
+
+// Líneas finas de proyección/referencia que atraviesan el hueco de
+// separación, mostrando la alineación entre Alzado-Planta y Alzado-Perfil
+// (tal como se hace en el sistema diédrico con las líneas de referencia).
+function drawAlignmentGuides(cx,cy,m){
+  const g = VIEW_GAP;
+  ctx.save();
+  ctx.strokeStyle = '#aebdd1';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([2,3]);
+  // guías verticales entre Alzado y Planta (comparten el mismo ancho en X)
+  const leftX = cx-g-3*m, rightX = cx-g;
+  ctx.beginPath();
+  ctx.moveTo(leftX, cy-g); ctx.lineTo(leftX, cy+g);
+  ctx.moveTo(rightX, cy-g); ctx.lineTo(rightX, cy+g);
+  ctx.stroke();
+  // guías horizontales entre Alzado y Perfil (comparten la misma altura en Y)
+  const topY = cy-g-3*m, botY = cy-g;
+  ctx.beginPath();
+  ctx.moveTo(cx-g, topY); ctx.lineTo(cx+g, topY);
+  ctx.moveTo(cx-g, botY); ctx.lineTo(cx+g, botY);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawView(viewKey){
+  const w = canvasWrap.clientWidth, h = canvasWrap.clientHeight;
+  ctx.clearRect(0,0,w,h);
+  const {cx,cy} = drawReferenceCross(w,h);
+  const {m} = computeLayout(w,h);
+  renderSingleView(viewKey, cx, cy, m);
+}
+
+function drawAllViews(){
+  const w = canvasWrap.clientWidth, h = canvasWrap.clientHeight;
+  ctx.clearRect(0,0,w,h);
+  const {cx,cy} = drawReferenceCross(w,h);
+  const {m} = computeLayout(w,h);
+  drawAlignmentGuides(cx,cy,m);
+  renderSingleView('A', cx, cy, m);
+  renderSingleView('P', cx, cy, m);
+  renderSingleView('PF', cx, cy, m);
+}
+
+document.querySelectorAll('.viewbtn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    if(!currentPiece){
+      alert('Primero selecciona una pieza del desplegable.');
+      return;
+    }
+    document.querySelectorAll('.viewbtn').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    activeView = btn.dataset.view;
+    const names = {A:'Alzado', P:'Planta', PF:'Perfil'};
+    if(activeView==='TOTAL'){
+      document.getElementById('view-title').textContent = `Vistas dibujadas: Alzado, Planta y Perfil — ${currentPiece.name}`;
+      drawAllViews();
+    } else {
+      document.getElementById('view-title').textContent = `Vista dibujada: ${names[activeView]} (${activeView}) — ${currentPiece.name}`;
+      drawView(activeView);
+    }
+  });
+});
+
+/* =========================================================================
+   6b. VISTAS PLANAS SOBRE LA COLUMNA "PIEZA EN PERSPECTIVA" (botones Cara X/Y/Z)
+   ========================================================================= */
+const faceCanvas = document.getElementById('faceCanvas');
+const fctx = faceCanvas.getContext('2d');
+const FACE_AXIS_TO_VIEW = { x:'PF', y:'P', z:'A' };
+const FACE_VIEW_NAMES = { A:'ALZADO (A) — cara según Z', P:'PLANTA (P) — cara según Y', PF:'PERFIL (PF) — cara según X' };
+let activeFaceView = null;
+
+function fitFaceCanvas(){
+  const w = vpEl.clientWidth, h = vpEl.clientHeight;
+  faceCanvas.width = w*devicePixelRatio;
+  faceCanvas.height = h*devicePixelRatio;
+  faceCanvas.style.width = w+'px';
+  faceCanvas.style.height = h+'px';
+  fctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  return {w,h};
+}
+
+function drawFaceCanvas(viewKey){
+  if(!currentPiece) return;
+  activeFaceView = viewKey;
+  const {w,h} = fitFaceCanvas();
+  fctx.fillStyle = '#0d1b2a';
+  fctx.fillRect(0,0,w,h);
+
+  const viewObj = currentPiece.views[viewKey];
+  const margin = 40;
+  const m = Math.max(20, Math.min(w-2*margin, h-2*margin)/3);
+  const ox = (w-3*m)/2, oy = (h-3*m)/2;
+  const flipV = (viewKey==='A' || viewKey==='PF');
+
+  drawGrid3x3(fctx, ox, oy, m, 'rgba(255,255,255,0.16)');
+  drawSegments(fctx, viewObj, ox, oy, m, flipV, VIEW_COLORS[viewKey]);
+
+  fctx.save();
+  fctx.fillStyle = '#dfe9fb';
+  fctx.font = 'bold 14px Arial';
+  fctx.fillText(FACE_VIEW_NAMES[viewKey], 14, 24);
+  fctx.fillStyle = 'rgba(223,233,251,0.7)';
+  fctx.font = '11px Arial';
+  fctx.fillText('Cara única — pulsa para volver a la perspectiva 3D', 14, h-14);
+  fctx.restore();
+
+  faceCanvas.style.display = 'block';
+  document.getElementById('hint3d').style.display = 'none';
+}
+
+function showPerspective(){
+  activeFaceView = null;
+  faceCanvas.style.display = 'none';
+  document.getElementById('hint3d').style.display = 'block';
+}
+
+document.querySelectorAll('.facebtn').forEach(btn=>{
+  btn.addEventListener('click', ()=>{
+    if(!currentPiece){
+      alert('Primero selecciona una pieza del desplegable.');
+      return;
+    }
+    drawFaceCanvas(FACE_AXIS_TO_VIEW[btn.dataset.facesnap]);
+  });
+});
+faceCanvas.addEventListener('click', showPerspective);
+faceCanvas.addEventListener('pointerdown', showPerspective);
+
+/* =========================================================================
+   7. INICIO
+   ========================================================================= */
+fitCanvas();
+drawReferenceCross(canvasWrap.clientWidth, canvasWrap.clientHeight);
+selectPiece(PIECES[0].id);
+</script>
+
+</body>
+</html>
